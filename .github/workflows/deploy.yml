@@ -30,6 +30,40 @@ jobs:
       - name: Install sshpass
         run: sudo apt-get update && sudo apt-get install -y sshpass
 
+      - name: Check Secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          echo "Event: ${{ github.event_name }} | Ref: ${{ github.ref }}"
+          check_secret() {
+            local name="$1"
+            local val="$2"
+            local required="$3"
+            if [ -z "$val" ]; then
+              echo "❌ $name is EMPTY / not readable"
+              if [ "$required" = "true" ]; then
+                return 1
+              fi
+            else
+              echo "✅ $name is set (length: ${#val})"
+            fi
+          }
+
+          failed=0
+          check_secret "VPS_HOST" "$VPS_HOST" "true" || failed=1
+          check_secret "VPS_PASSWORD" "$VPS_PASSWORD" "true" || failed=1
+          check_secret "VPS_PORT" "$VPS_PORT" "false" || true
+
+          if [ "$failed" -ne 0 ]; then
+            echo "⚠️ Secret tidak terbaca! Pastikan:"
+            echo "   1. Secret disimpan di Repository secrets (bukan Environment secrets, karena job belum pakai 'environment:')."
+            echo "   2. Nama secret sama persis: VPS_HOST, VPS_PASSWORD, VPS_PORT."
+            echo "   3. Workflow berjalan dari event 'push' ke main (bukan PR dari fork)."
+            exit 1
+          fi
+
       - name: Prepare and Upload Binary
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
