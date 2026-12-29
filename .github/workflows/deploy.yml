@@ -1,124 +1,91 @@
-
-name: Deploy Golang REST API
+name: Go Deployment
 
 on:
   push:
-    branches:
-      - main
-
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: production-deployment
-  cancel-in-progress: false
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
 
 jobs:
-  deploy:
+  build-and-deploy:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Golang
-        uses: actions/setup-go@v5
+      - name: Set up Go
+        uses: actions/setup-go@v4
         with:
-          go-version: '1.25.4'
-          cache: true
+          go-version-file: "go.mod"
 
-      - name: Download Dependencies
-        run: go mod download
-
-      - name: Run Tests
-        run: go test ./...
-
-      - name: Build Linux Binary
+      - name: Build binary
+        # Menggunakan CGO_ENABLED=0 agar binary bersifat statis dan tidak tergantung library OS tertentu
         run: |
-          CGO_ENABLED=0 \
-          GOOS=linux \
-          GOARCH=amd64 \
-          go build \
-          -trimpath \
-          -ldflags="-s -w" \
-          -o app \
-          .
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -v -o app-linux-amd64
 
-      - name: Prepare SSH
+      - name: Run tests
+        run: go test -v ./...
+
+      - name: Install sshpass
+        run: sudo apt-get update && sudo apt-get install -y sshpass
+
+      - name: Prepare and Upload Binary
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+          # Validasi: pastikan secret penting sudah diset
+          if [ -z "$VPS_HOST" ]; then echo "❌ ERROR: Secret VPS_HOST is not set!"; exit 1; fi
+          if [ -z "$VPS_PASSWORD" ]; then echo "❌ ERROR: Secret VPS_PASSWORD is not set!"; exit 1; fi
 
-          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
+          PORT="$VPS_PORT"
+          if [ -z "$PORT" ]; then PORT="22"; fi
 
-          cat <<EOF > ~/.ssh/config
-          Host $VPS_HOST
-            HostName $VPS_HOST
-            Port ${VPS_PORT:-22}
-            User $VPS_USER
-            IdentityFile ~/.ssh/id_ed25519
-            IdentitiesOnly yes
-            BatchMode yes
+          export SSHPASS="$VPS_PASSWORD"
+
+          echo "🔧 Menyiapkan direktori di VPS..."
+          sshpass -e ssh -o StrictHostKeyChecking=no -p $PORT root@$VPS_HOST \
+            "mkdir -p /var/www/monitoring-api && chmod 755 /var/www/monitoring-api"
+
+          echo "📦 Mengirim binary ke folder sementara /tmp..."
+          # Perhatikan: SCP menggunakan -P (kapital) untuk Port
+          sshpass -e scp -o StrictHostKeyChecking=no -P $PORT app-linux-amd64 root@$VPS_HOST:/tmp/app-linux-amd64
+
+      - name: Replace binary and restart service
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          if [ -z "$VPS_HOST" ]; then echo "❌ ERROR: Secret VPS_HOST is not set!"; exit 1; fi
+          if [ -z "$VPS_PASSWORD" ]; then echo "❌ ERROR: Secret VPS_PASSWORD is not set!"; exit 1; fi
+
+          PORT="$VPS_PORT"
+          if [ -z "$PORT" ]; then PORT="22"; fi
+
+          export SSHPASS="$VPS_PASSWORD"
+
+          echo "🔁 Menjalankan pembaruan service..."
+          sshpass -e ssh -o StrictHostKeyChecking=no -p $PORT root@$VPS_HOST << 'EOF'
+            # Berhenti jika ada error
+            set -e
+            
+            echo "⛔ Menghentikan service (jika ada)..."
+            systemctl stop monitoring || true
+
+            echo "📂 Memindahkan binary ke folder target..."
+            mv /tmp/app-linux-amd64 /var/www/monitoring-api/app-linux-amd64
+            chmod +x /var/www/monitoring-api/app-linux-amd64
+
+            echo "🚀 Restarting service..."
+            systemctl daemon-reload
+            systemctl start monitoring
+            
+            echo "✅ Status terakhir:"
+            systemctl status monitoring --no-pager || true
           EOF
-          chmod 600 ~/.ssh/config
 
-          if [ -n "$VPS_KNOWN_HOSTS" ]; then
-            printf '%s\n' "$VPS_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
-          else
-            ssh-keyscan -p "${VPS_PORT:-22}" -H "$VPS_HOST" > ~/.ssh/known_hosts
-          fi
-          chmod 644 ~/.ssh/known_hosts
-
-      - name: Setup SSH Agent
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
-
-      - name: Check SSH Agent
-        run: |
-          ssh-add -l
-
-      - name: Test VPS Connection
-        run: |
-          ssh -vvv \
-            -o BatchMode=yes \
-            -p "$VPS_PORT" \
-            "$VPS_USER@$VPS_HOST" \
-            "whoami"
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-
-      - name: Upload Binary
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-        run: |
-          RELEASE_ID="${GITHUB_SHA}"
-
-          scp -P "$VPS_PORT" \
-            app \
-            "$VPS_USER@$VPS_HOST:/tmp/report-production-api-$RELEASE_ID"
-
-      - name: Deploy to VPS
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-        run: |
-          RELEASE_ID="${GITHUB_SHA}"
-
-          ssh -p "$VPS_PORT" \
-            "$VPS_USER@$VPS_HOST" \
-            "sudo /usr/local/bin/deploy-report-production-api $RELEASE_ID"
+      - name: Cleanup (Optional)
+        run: rm app-linux-amd64
