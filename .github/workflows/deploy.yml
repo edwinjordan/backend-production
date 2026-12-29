@@ -47,7 +47,7 @@ jobs:
 
           echo "🔧 Menyiapkan direktori di VPS..."
           sshpass -e ssh -o StrictHostKeyChecking=no -p $PORT root@$VPS_HOST \
-            "mkdir -p /var/www/monitoring-api && chmod 755 /var/www/monitoring-api"
+            "mkdir -p /var/www/report-production-api && chmod 755 /var/www/report-production-api"
 
           echo "📦 Mengirim binary ke folder sementara /tmp..."
           # Perhatikan: SCP menggunakan -P (kapital) untuk Port
@@ -73,18 +73,18 @@ jobs:
             set -e
             
             echo "⛔ Menghentikan service (jika ada)..."
-            systemctl stop monitoring || true
+            systemctl stop report-production || true
 
             echo "📂 Memindahkan binary ke folder target..."
-            mv /tmp/app-linux-amd64 /var/www/monitoring-api/app-linux-amd64
-            chmod +x /var/www/monitoring-api/app-linux-amd64
+            mv /tmp/app-linux-amd64 /var/www/report-production-api/app-linux-amd64
+            chmod +x /var/www/report-production-api/app-linux-amd64
 
             echo "🚀 Restarting service..."
             systemctl daemon-reload
-            systemctl start monitoring
+            systemctl start report-production
             
             echo "✅ Status terakhir:"
-            systemctl status monitoring --no-pager || true
+            systemctl status report-production --no-pager || true
           EOF
 
       - name: Cleanup (Optional)
