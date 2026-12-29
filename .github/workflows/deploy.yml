@@ -32,9 +32,9 @@ jobs:
 
       - name: Check Secrets
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_HOST: ${{ secrets.VPS_HOST || vars.VPS_HOST }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_PORT: ${{ secrets.VPS_PORT || vars.VPS_PORT }}
         run: |
           echo "Event: ${{ github.event_name }} | Ref: ${{ github.ref }}"
           check_secret() {
@@ -66,9 +66,9 @@ jobs:
 
       - name: Prepare and Upload Binary
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_HOST: ${{ secrets.VPS_HOST || vars.VPS_HOST }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_PORT: ${{ secrets.VPS_PORT || vars.VPS_PORT }}
         run: |
           # Validasi: pastikan secret penting sudah diset
           if [ -z "$VPS_HOST" ]; then echo "❌ ERROR: Secret VPS_HOST is not set!"; exit 1; fi
@@ -89,9 +89,9 @@ jobs:
 
       - name: Replace binary and restart service
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_HOST: ${{ secrets.VPS_HOST || vars.VPS_HOST }}
           VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_PORT: ${{ secrets.VPS_PORT || vars.VPS_PORT }}
         run: |
           if [ -z "$VPS_HOST" ]; then echo "❌ ERROR: Secret VPS_HOST is not set!"; exit 1; fi
           if [ -z "$VPS_PASSWORD" ]; then echo "❌ ERROR: Secret VPS_PASSWORD is not set!"; exit 1; fi
