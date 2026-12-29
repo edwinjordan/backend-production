@@ -1,0 +1,83 @@
+
+name: Deploy Golang REST API
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Golang
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.4'
+          cache: true
+
+      - name: Download Dependencies
+        run: go mod download
+
+      - name: Run Tests
+        run: go test ./...
+
+      - name: Build Linux Binary
+        run: |
+          CGO_ENABLED=0 \
+          GOOS=linux \
+          GOARCH=amd64 \
+          go build \
+          -trimpath \
+          -ldflags="-s -w" \
+          -o app \
+          .
+
+      - name: Prepare SSH
+        run: |
+          mkdir -p ~/.ssh
+
+          echo "${{ secrets.VPS_SSH_KEY }}" \
+            > ~/.ssh/id_ed25519
+
+          chmod 600 ~/.ssh/id_ed25519
+
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" \
+            > ~/.ssh/known_hosts
+
+      - name: Upload Binary
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          RELEASE_ID="${GITHUB_SHA}"
+
+          scp -P "$VPS_PORT" \
+            app \
+            "$VPS_USER@$VPS_HOST:/tmp/report-production-api-$RELEASE_ID"
+
+      - name: Deploy to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          RELEASE_ID="${GITHUB_SHA}"
+
+          ssh -p "$VPS_PORT" \
+            "$VPS_USER@$VPS_HOST" \
+            "sudo /usr/local/bin/deploy-report-production-api $RELEASE_ID"
