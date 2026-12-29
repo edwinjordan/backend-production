@@ -107,7 +107,7 @@ jobs:
             set -e
             
             echo "⛔ Menghentikan service (jika ada)..."
-            systemctl stop report-production || true
+            systemctl stop report-production-api || true
 
             echo "📂 Memindahkan binary ke folder target..."
             mv /tmp/app-linux-amd64 /var/www/report-production-api/app-linux-amd64
@@ -115,10 +115,10 @@ jobs:
 
             echo "🚀 Restarting service..."
             systemctl daemon-reload
-            systemctl start report-production
+            systemctl start report-production-api
             
             echo "✅ Status terakhir:"
-            systemctl status report-production --no-pager || true
+            systemctl status report-production-api --no-pager || true
           EOF
 
       - name: Cleanup (Optional)
